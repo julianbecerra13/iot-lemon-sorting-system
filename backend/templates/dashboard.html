@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Banda Transportadora - Dashboard</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header>
+    <h1>Sistema de Clasificacion de Limones</h1>
+    <div class="header-info">
+        <span>Estado: <span id="system-status" class="status-badge {{.Stats.SystemStatus}}">{{.Stats.SystemStatus}}</span></span>
+        <span>Clientes WS: <strong id="ws-count">0</strong></span>
+    </div>
+</header>
+
+<main>
+    <!-- Contadores por categoria -->
+    <section class="counters">
+        <div class="card small">
+            <h2>Pequenos</h2>
+            <span class="count" id="count-small">{{.Stats.CountSmall}}</span>
+            <span class="label">Sensor nivel 1</span>
+        </div>
+        <div class="card medium">
+            <h2>Medianos</h2>
+            <span class="count" id="count-medium">{{.Stats.CountMedium}}</span>
+            <span class="label">Sensor nivel 1-2</span>
+        </div>
+        <div class="card large">
+            <h2>Grandes</h2>
+            <span class="count" id="count-large">{{.Stats.CountLarge}}</span>
+            <span class="label">Sensor nivel 1-2-3</span>
+        </div>
+        <div class="card total">
+            <h2>Total</h2>
+            <span class="count" id="count-total">{{.Stats.Total}}</span>
+            <span class="label">Todos los limones</span>
+        </div>
+    </section>
+
+    <!-- Velocidad de banda -->
+    <section class="speed-section">
+        <h2>Velocidad de Banda</h2>
+        <div class="speed-bar-bg">
+            <div class="speed-bar-fill" id="speed-bar" style="width: {{.Stats.BeltSpeed}}%"></div>
+        </div>
+        <span class="speed-value" id="speed-value">{{.Stats.BeltSpeed}}%</span>
+    </section>
+
+    <!-- Eventos recientes -->
+    <section class="events-section">
+        <h2>Eventos Recientes</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Hora</th>
+                    <th>Categoria</th>
+                    <th>Sensor</th>
+                    <th>Velocidad</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody id="events-body">
+                {{range .Events}}
+                <tr>
+                    <td>{{.ID}}</td>
+                    <td>{{.Timestamp.Format "15:04:05"}}</td>
+                    <td><span class="cat-badge {{.Category}}">{{catLabel .Category}}</span></td>
+                    <td>{{.SensorLevel}}</td>
+                    <td>{{.BeltSpeed}}%</td>
+                    <td>{{.SystemStatus}}</td>
+                </tr>
+                {{else}}
+                <tr><td colspan="6" class="empty-msg">Esperando eventos del sistema...</td></tr>
+                {{end}}
+            </tbody>
+        </table>
+    </section>
+</main>
+
+<script>
+(function() {
+    var catLabels = {small: "Pequeno", medium: "Mediano", large: "Grande"};
+    var ws = null;
+    var reconnectDelay = 2000;
+
+    function connect() {
+        var proto = location.protocol === "https:" ? "wss:" : "ws:";
+        ws = new WebSocket(proto + "//" + location.host + "/ws");
+
+        ws.onopen = function() {
+            console.log("WebSocket conectado");
+            document.getElementById("ws-count").textContent = "1";
+        };
+
+        ws.onmessage = function(e) {
+            var data = JSON.parse(e.data);
+            if (data.type !== "update") return;
+
+            var s = data.stats;
+
+            // Actualizar contadores.
+            document.getElementById("count-small").textContent  = s.count_small;
+            document.getElementById("count-medium").textContent = s.count_medium;
+            document.getElementById("count-large").textContent  = s.count_large;
+            document.getElementById("count-total").textContent  = s.total;
+
+            // Actualizar velocidad.
+            document.getElementById("speed-bar").style.width = s.belt_speed + "%";
+            document.getElementById("speed-value").textContent = s.belt_speed + "%";
+
+            // Actualizar estado.
+            var badge = document.getElementById("system-status");
+            badge.textContent = s.system_status;
+            badge.className  = "status-badge " + s.system_status;
+
+            // Actualizar tabla de eventos.
+            var tbody = document.getElementById("events-body");
+            tbody.innerHTML = "";
+
+            if (!data.events || data.events.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="empty-msg">Esperando eventos del sistema...</td></tr>';
+                return;
+            }
+
+            data.events.forEach(function(ev, i) {
+                var tr = document.createElement("tr");
+                if (i === 0) tr.classList.add("new-row");
+
+                var t = new Date(ev.timestamp);
+                var hora = t.toLocaleTimeString("es-MX", {hour12: false});
+
+                tr.innerHTML =
+                    "<td>" + ev.id + "</td>" +
+                    "<td>" + hora + "</td>" +
+                    '<td><span class="cat-badge ' + ev.category + '">' + (catLabels[ev.category] || ev.category) + "</span></td>" +
+                    "<td>" + ev.sensor_level + "</td>" +
+                    "<td>" + ev.belt_speed + "%</td>" +
+                    "<td>" + ev.system_status + "</td>";
+
+                tbody.appendChild(tr);
+            });
+        };
+
+        ws.onclose = function() {
+            console.log("WebSocket desconectado, reintentando...");
+            var badge = document.getElementById("system-status");
+            badge.textContent = "desconectado";
+            badge.className  = "status-badge disconnected";
+            setTimeout(connect, reconnectDelay);
+        };
+    }
+
+    connect();
+})();
+</script>
+
+</body>
+</html>
